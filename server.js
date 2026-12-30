@@ -22,10 +22,12 @@ if (!MONGO_URI) {
   process.exit(1);
 }
 
+const VALID_STATUSES = ['ready', 'cleaning', 'busy'];
+
 const HallSchema = new mongoose.Schema({
   hallId: { type: Number, required: true, unique: true },
   name: { type: String, required: true },
-  status: { type: String, enum: ['ready', 'cleaning', 'busy'], default: 'ready' },
+  status: { type: String, enum: VALID_STATUSES, default: 'ready' },
   hidden: { type: Boolean, default: false },
   updatedAt: { type: Date, default: Date.now }
 });
@@ -84,8 +86,13 @@ function broadcastDevices() {
 }
 
 io.on('connection', async (socket) => {
-  const halls = await Hall.find().sort({ hallId: 1 });
-  socket.emit('hallsSync', halls);
+  try {
+    await ensureSeeded();
+    const halls = await Hall.find().sort({ hallId: 1 });
+    socket.emit('hallsSync', halls);
+  } catch (e) {
+    console.error('Socket initial sync error:', e.message);
+  }
 
   socket.on('registerDevice', (deviceInfo) => {
     connectedDevices.set(socket.id, {
@@ -105,6 +112,10 @@ io.on('connection', async (socket) => {
 
 app.get('/', (req, res) => {
   res.json({ status: 'ok', message: 'Cinema Halls API is running' });
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, dbState: mongoose.connection.readyState });
 });
 
 app.get('/api/halls', async (req, res) => {
@@ -132,6 +143,9 @@ app.post('/api/halls/:hallId/status', async (req, res) => {
   try {
     const hallId = Number(req.params.hallId);
     const { status } = req.body;
+    if (!Number.isFinite(hallId) || !VALID_STATUSES.includes(status)) {
+      return res.status(400).json({ error: 'Invalid hallId or status' });
+    }
     const hall = await Hall.findOneAndUpdate(
       { hallId },
       { status, updatedAt: new Date() },

@@ -7,27 +7,29 @@
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;font-family:Cairo,sans-serif}
-body{margin:0;background:#020617;color:#f1f5f9}
-header,.box{background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:16px}
-header{position:sticky;top:0;z-index:2;border-radius:0}
+body{margin:0;background:#0b1026;color:#eef2ff}
+header{position:sticky;top:0;z-index:2;background:#131a3a;border-bottom:3px solid #f5b942;padding:12px 16px}
 main{max-width:1100px;margin:auto;padding:16px}
-h1,h2,h3{margin:0 0 10px}h1{font-size:19px}
+h1,h2,h3{margin:0 0 10px}h1{font-size:20px;color:#f5b942}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.box{margin-bottom:14px}
-button,input,select{border:1px solid #334155;border-radius:12px;padding:10px 14px;background:#1e293b;color:inherit;font-size:14px}
+.box{background:#131a3a;border-radius:16px;padding:16px;margin-bottom:14px}
+button,input,select{border:1px solid #33407a;border-radius:10px;padding:10px 14px;background:#1d2654;color:inherit;font-size:15px}
 button{font-weight:700;cursor:pointer}
-input,select{background:#020617;flex:1;min-width:150px}
-.on{background:#4f46e5}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
-.hall{min-height:140px;border-width:2px;font-size:19px}
+:focus-visible{outline:3px solid #f5b942}
+input,select{background:#0b1026;flex:1;min-width:150px}
+.on{background:#f5b942;color:#0b1026}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}
+.hall{min-height:150px;border:0;border-top:10px solid;font-size:22px}
 .hall span{display:block}
-.ready{border-color:#10b981;background:#064e3b}
-.cleaning{border-color:#fbbf24;background:#713f12}
-.busy{border-color:#f43f5e;background:#881337}
+.hall small{display:block;font-size:12px;opacity:.75}
+.ready{border-color:#34d399;background:#0c4a3a}
+.cleaning{border-color:#fbbf24;background:#5c4210}
+.busy{border-color:#fb7185;background:#6b1631}
 .flash{animation:f .6s 2}
-@keyframes f{50%{box-shadow:0 0 28px 6px #10b981;transform:scale(1.03)}}
+@keyframes f{50%{box-shadow:0 0 28px 6px #34d399;transform:scale(1.03)}}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;direction:ltr}
-.item{justify-content:space-between;border-top:1px solid #1e293b;padding:10px 0}
+.item{justify-content:space-between;border-top:1px solid #33407a;padding:10px 0}
 [hidden]{display:none!important}
 #qr{position:fixed;inset:0;z-index:5;background:#000c;display:grid;place-items:center;padding:16px}
 </style>
@@ -106,11 +108,16 @@ const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const LABEL = { ready: '✅ جاهزة', cleaning: '🧹 تنظيف', busy: '🎬 مشغول فلم' };
-const ORDER = Object.keys(LABEL);
+const ORDER = ['ready', 'busy', 'cleaning'];
+const since = t => {
+  if (!t) return '';
+  const m = Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000));
+  return m < 60 ? `منذ ${m} د` : `منذ ${Math.floor(m / 60)} س`;
+};
 
 const q = new URLSearchParams(location.search).get('api');
 if (q) put('cinema_api_url', q.trim().replace(/\/$/, ''));
-let apiUrl = get('cinema_api_url') ?? 'https://halls-lh5i.onrender.com';
+let apiUrl = get('cinema_api_url') ?? (location.pathname === '/app' ? location.origin : 'https://halls-lh5i.onrender.com');
 let halls, socket, retry, audio, sound = true, unlocked = false, adminPin = '';
 const pending = new Set(), flashing = new Set();
 const channel = window.BroadcastChannel ? new BroadcastChannel('cinema_halls_sync') : null;
@@ -131,7 +138,7 @@ function status(text, ok) { $('conn').textContent = (ok ? '🟢 ' : '🟠 ') + t
 function render() {
   $('grid').innerHTML = halls.filter(h => !h.hidden).map(h =>
     `<button class="hall ${h.status} ${flashing.has(h.hallId) ? 'flash' : ''}" data-act="cycle" data-id="${h.hallId}">
-      <span>${esc(h.name)}</span><span style="font-size:13px">${LABEL[h.status]}</span></button>`).join('');
+      <span>${esc(h.name)}</span><span style="font-size:13px">${LABEL[h.status]}</span><small>${since(h.updatedAt)}</small></button>`).join('');
   $('stats').textContent = `الكل ${halls.length} | ` +
     ORDER.map(s => `${LABEL[s]} ${halls.filter(h => h.status === s).length}`).join(' | ');
   $('list').innerHTML = halls.map(h =>
@@ -235,6 +242,7 @@ async function act(name, id) {
     if (pending.has(id)) return;
     const prev = h.status;
     h.status = ORDER[(ORDER.indexOf(prev) + 1) % 3];
+    h.updatedAt = new Date().toISOString();
     save();
     if (h.status === 'ready') alertReady(id);
     if (!apiUrl) return;
@@ -339,6 +347,7 @@ $('devName').value = device().name;
 $('devRole').value = device().role;
 tab('halls');
 connect();
+setInterval(render, 60000);
 </script>
 </body>
 </html>

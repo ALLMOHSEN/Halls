@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>إدارة قاعات السينما</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+    body { font-family: 'Cairo', sans-serif; }
+    @keyframes flashReady {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+      50% { box-shadow: 0 0 28px 6px rgba(16, 185, 129, 0.85); transform: scale(1.03); }
+    }
+    .flash-ready { animation: flashReady 0.6s ease-in-out 2; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- الشريط العلوي -->
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-xl">🎬</div>
+        <div>
+          <h1 class="text-lg font-extrabold leading-tight">إدارة قاعات السينما</h1>
+          <div class="flex items-center gap-2 text-xs">
+            <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+            <span id="connText" class="text-slate-400">وضع محلي (بانتظار الربط من الأدمن)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- أزرار التنقل -->
+      <nav class="flex items-center gap-2 flex-wrap">
+        <button onclick="switchTab('halls')" id="tab-halls" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white">القاعات</button>
+        <button onclick="switchTab('admin')" id="tab-admin" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">الأدمن 🔒</button>
+        <button onclick="switchTab('users')" id="tab-users" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">المستخدمين</button>
+        <button onclick="toggleSound()" id="soundBtn" class="px-3 py-2 rounded-xl text-sm font-bold bg-emerald-600/20 text-emerald-400 border border-emerald-500/30">🔊 الصوت يعمل</button>
+        <button onclick="openQRModal()" class="px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700">📲 ربط جهاز</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- المحتوى الرئيسي -->
+  <main class="max-w-7xl mx-auto w-full px-4 py-6 flex-1">
+
+    <!-- 1. واجهة القاعات -->
+    <section id="view-halls">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div class="flex items-center gap-4 text-xs sm:text-sm font-bold">
+          <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-3 h-3 rounded bg-emerald-500"></span> جاهزة</span>
+          <span class="flex items-center gap-1.5 text-amber-400"><span class="w-3 h-3 rounded bg-amber-500"></span> تنظيف</span>
+          <span class="flex items-center gap-1.5 text-rose-400"><span class="w-3 h-3 rounded bg-rose-500"></span> مشغول فلم</span>
+        </div>
+        <p class="text-xs text-slate-400">اضغط على القاعة لتغيير حالتها بالتتابع</p>
+      </div>
+
+      <div id="hallsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"></div>
+    </section>
+
+    <!-- 2. شاشة رمز الأدمن -->
+    <section id="view-pin" class="hidden max-w-xs mx-auto mt-8 bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center">
+      <div class="text-3xl mb-2">🔐</div>
+      <h2 class="text-xl font-bold mb-1">دخول لوحة الأدمن</h2>
+      <p class="text-xs text-slate-400 mb-4">أدخل الرمز السري (الافتراضي: 1234)</p>
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="••••"
+        class="w-full text-center text-2xl tracking-[0.4em] bg-slate-950 border border-slate-700 rounded-xl py-3 mb-3 focus:outline-none focus:border-indigo-500" />
+      <p id="pinError" class="text-xs text-rose-400 mb-3 hidden">الرمز غير صحيح</p>
+      <div class="grid grid-cols-3 gap-2 mb-3">
+        <button onclick="appendPin('1')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">1</button>
+        <button onclick="appendPin('2')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">2</button>
+        <button onclick="appendPin('3')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">3</button>
+        <button onclick="appendPin('4')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">4</button>
+        <button onclick="appendPin('5')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">5</button>
+        <button onclick="appendPin('6')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">6</button>
+        <button onclick="appendPin('7')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">7</button>
+        <button onclick="appendPin('8')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">8</button>
+        <button onclick="appendPin('9')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">9</button>
+        <button onclick="clearPin()" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-sm text-rose-400">مسح</button>
+        <button onclick="appendPin('0')" class="bg-slate-800 hover:bg-slate-700 rounded-xl py-3 font-bold text-lg">0</button>
+        <button onclick="verifyPin()" class="bg-indigo-600 hover:bg-indigo-500 rounded-xl py-3 font-bold text-sm">دخول</button>
+      </div>
+    </section>
+
+    <!-- 3. لوحة تحكم الأدمن -->
+    <section id="view-admin" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-2xl font-extrabold">لوحة تحكم الأدمن</h2>
+        <button onclick="lockAdmin()" class="px-4 py-2 rounded-xl bg-rose-600/20 text-rose-400 border border-rose-500/30 text-sm font-bold hover:bg-rose-600/30">🔒 قفل اللوحة</button>
+      </div>
+
+      <!-- الإحصائيات -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div class="text-xs text-slate-400">إجمالي القاعات</div>
+          <div id="stat-total" class="text-3xl font-extrabold mt-1">0</div>
+        </div>
+        <div class="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4">
+          <div class="text-xs text-emerald-400">جاهزة</div>
+          <div id="stat-ready" class="text-3xl font-extrabold text-emerald-400 mt-1">0</div>
+        </div>
+        <div class="bg-slate-900 border border-amber-500/30 rounded-2xl p-4">
+          <div class="text-xs text-amber-400">تنظيف</div>
+          <div id="stat-cleaning" class="text-3xl font-extrabold text-amber-400 mt-1">0</div>
+        </div>
+        <div class="bg-slate-900 border border-rose-500/30 rounded-2xl p-4">
+          <div class="text-xs text-rose-400">مشغول فلم</div>
+          <div id="stat-busy" class="text-3xl font-extrabold text-rose-400 mt-1">0</div>
+        </div>
+      </div>
+
+      <!-- إعدادات الربط بقاعدة البيانات MongoDB من الواجهة -->
+      <div class="bg-slate-900 border border-indigo-500/40 rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h3 class="font-bold text-indigo-300">🔗 إعدادات الربط بـ MongoDB (من داخل الصفحة)</h3>
+          <span class="text-xs text-slate-400">تُحفظ الإعدادات محلياً ولا تظهر داخل الكود</span>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">رابط الخادم الوسيط (API / Socket.io URL)</label>
+            <input id="apiUrlInput" type="url" placeholder="https://your-server.onrender.com"
+              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+            <p class="text-[11px] text-slate-500 mt-1">هذا الرابط هو الذي يُمكّن التزامن الفوري بين الأجهزة الثلاثة.</p>
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">رابط MongoDB URI (يُحفظ هنا للربط أو الإرسال للخادم)</label>
+            <input id="mongoUriInput" type="password" placeholder="mongodb+srv://user:pass@cluster.mongodb.net/..."
+              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+            <p class="text-[11px] text-slate-500 mt-1">لا يُنصح بمشاركة هذا الرابط علناً؛ استخدم الخادم الوسيط للأمان.</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 items-center">
+          <button onclick="saveDbSettings()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold text-sm">💾 حفظ والاتصال</button>
+          <button onclick="disconnectDb()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm">فصل والعودة للوضع المحلي</button>
+          <span id="dbStatusMsg" class="text-xs font-bold"></span>
+        </div>
+      </div>
+
+      <!-- إضافة قاعة جديدة -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center gap-3">
+        <input id="newHallName" type="text" placeholder="اسم القاعة الجديدة (مثال: قاعة 15)"
+          class="flex-1 min-w-[200px] bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+        <button onclick="addHall()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold text-sm">+ إضافة قاعة</button>
+      </div>
+
+      <!-- إدارة القاعات -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="p-4 border-b border-slate-800 font-bold">إدارة القاعات (إخفاء / إظهار / حذف)</div>
+        <div id="adminHallsList" class="divide-y divide-slate-800"></div>
+      </div>
+
+      <!-- تغيير الرمز السري -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h3 class="font-bold">إعدادات الأمان (تغيير رمز الأدمن)</h3>
+        <div class="flex flex-wrap gap-3">
+          <input id="oldPinInput" type="password" placeholder="الرمز الحالي"
+            class="bg-slate-950 border border-slate-700 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+          <input id="newPinInput" type="password" placeholder="الرمز الجديد (4 أرقام+)"
+            class="bg-slate-950 border border-slate-700 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+          <button onclick="changePin()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-sm">حفظ الرمز الجديد</button>
+        </div>
+        <p id="pinChangeMsg" class="text-xs"></p>
+      </div>
+    </section>
+
+    <!-- 4. صفحة المستخدمين والأجهزة -->
+    <section id="view-users" class="hidden space-y-6">
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h2 class="text-xl font-bold">بيانات هذا الجهاز</h2>
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">اسم الجهاز</label>
+            <input id="deviceNameInput" type="text" placeholder="مثال: آيباد الصالة 1"
+              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">الدور</label>
+            <select id="deviceRoleSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500">
+              <option value="موظف صالة">موظف صالة</option>
+              <option value="فريق التنظيف">فريق التنظيف</option>
+              <option value="مدير النظام">مدير النظام</option>
+            </select>
+          </div>
+          <button onclick="saveDeviceProfile()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold text-sm">حفظ وتحديث</button>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <h2 class="text-xl font-bold mb-4">الأجهزة المتصلة الآن (<span id="onlineCount">1</span>)</h2>
+          <div id="devicesList" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- نافذة QR لربط الأجهزة الأخرى -->
+  <div id="qrModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-6 text-center space-y-4">
+      <h3 class="text-lg font-extrabold">ربط جهاز آخر</h3>
+      <p class="text-xs text-slate-400">امسح الرمز بالكاميرا من الجهاز الثاني أو الثالث لفتح نفس الصفحة</p>
+      <div class="bg-white p-3 rounded-xl inline-block">
+        <img id="qrImage" src="" alt="QR Code" class="w-48 h-48" />
+      </div>
+      <div class="flex gap-2">
+        <input id="shareUrlInput" type="text" readonly class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300" />
+        <button onclick="copyShareUrl()" class="px-4 py-2 rounded-xl bg-indigo-600 text-xs font-bold">نسخ</button>
+      </div>
+      <button onclick="closeQRModal()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-bold">إغلاق</button>
+    </div>
+  </div>
+
+  <script>
+    // قراءة رابط الخادم من رابط الصفحة (?api=...) إن وُجد، أو من إعدادات الأدمن المحفوظة
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('api')) {
+      localStorage.setItem('cinema_api_url', urlParams.get('api').replace(/\/$/, ''));
+    }
+
+    let apiUrl = localStorage.getItem('cinema_api_url') || '';
+    let mongoUri = localStorage.getItem('cinema_mongo_uri') || '';
+    let localPin = localStorage.getItem('cinema_admin_pin') || '1234';
+    let halls = [];
+    let soundEnabled = true;
+    let adminUnlocked = false;
+    let socket = null;
+    const channel = new BroadcastChannel('cinema_halls_sync');
+
+    const statusOrder = ['ready', 'cleaning', 'busy'];
+    const statusMeta = {
+      ready: {
+        label: 'جاهزة',
+        icon: '✅',
+        cardClass: 'bg-emerald-600/20 border-emerald-500 text-emerald-100 hover:bg-emerald-600/30',
+        badgeClass: 'bg-emerald-500 text-slate-950'
+      },
+      cleaning: {
+        label: 'تنظيف',
+        icon: '🧹',
+        cardClass: 'bg-amber-500/20 border-amber-400 text-amber-100 hover:bg-amber-500/30',
+        badgeClass: 'bg-amber-400 text-slate-950'
+      },
+      busy: {
+        label: 'مشغول فلم',
+        icon: '🎬',
+        cardClass: 'bg-rose-600/20 border-rose-500 text-rose-100 hover:bg-rose-600/30',
+        badgeClass: 'bg-rose-500 text-white'
+      }
+    };
+
+    // === إنشاء 14 قاعة افتراضية عند عدم وجود اتصال بخادم ===
+    function getDefaultHalls() {
+      const saved = localStorage.getItem('cinema_halls_data');
+      if (saved) return JSON.parse(saved);
+      const defaults = Array.from({ length: 14 }, (_, i) => ({
+        hallId: i + 1,
+        name: `قاعة ${i + 1}`,
+        status: 'ready',
+        hidden: false
+      }));
+      localStorage.setItem('cinema_halls_data', JSON.stringify(defaults));
+      return defaults;
+    }
+
+    function saveLocalHalls() {
+      localStorage.setItem('cinema_halls_data', JSON.stringify(halls));
+      channel.postMessage({ type: 'hallsUpdated', halls });
+    }
+
+    channel.onmessage = (e) => {
+      if (!apiUrl && e.data?.type === 'hallsUpdated') {
+        halls = e.data.halls;
+        renderAll();
+      }
+    };
+
+    // === صوت التنبيه ===
+    function playReadySound() {
+      if (!soundEnabled) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const now = ctx.currentTime;
+        [523.25, 659.25, 783.99].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.1);
+          gain.gain.setValueAtTime(0.18, now + i * 0.1);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.1);
+          osc.stop(now + i * 0.1 + 0.35);
+        });
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('soundBtn');
+      btn.textContent = soundEnabled ? '🔊 الصوت يعمل' : '🔇 الصوت مكتوم';
+      btn.className = soundEnabled
+        ? 'px-3 py-2 rounded-xl text-sm font-bold bg-emerald-600/20 text-emerald-400 border border-emerald-500/30'
+        : 'px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-400 border border-slate-700';
+    }
+
+    // === إدارة الاتصال بالخادم ===
+    function setConnectionUI(connected, text) {
+      const dot = document.getElementById('connDot');
+      const txt = document.getElementById('connText');
+      if (connected) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+      } else {
+        dot.className = apiUrl ? 'w-2.5 h-2.5 rounded-full bg-rose-500' : 'w-2.5 h-2.5 rounded-full bg-amber-400';
+      }
+      txt.textContent = text;
+    }
+
+    function initConnection() {
+      document.getElementById('apiUrlInput').value = apiUrl;
+      document.getElementById('mongoUriInput').value = mongoUri;
+
+      if (socket) {
+        socket.disconnect();
+        socket = null;
+      }
+
+      if (!apiUrl) {
+        setConnectionUI(false, 'وضع محلي (يمكنك الربط من صفحة الأدمن)');
+        halls = getDefaultHalls();
+        renderAll();
+        renderLocalDevice();
+        return;
+      }
+
+      setConnectionUI(false, 'جاري الاتصال بالخادم...');
+      loadHallsFromServer();
+
+      socket = io(apiUrl);
+      socket.on('connect', () => {
+        setConnectionUI(true, 'متصل بـ MongoDB (مزامنة فورية)');
+        registerDevice();
+      });
+      socket.on('disconnect', () => {
+        setConnectionUI(false, 'انقطع الاتصال بالخادم');
+      });
+      socket.on('hallUpdated', (updatedHall) => {
+        const idx = halls.findIndex(h => h.hallId === updatedHall.hallId);
+        const prevStatus = idx >= 0 ? halls[idx].status : null;
+        if (idx >= 0) halls[idx] = updatedHall;
+        else halls.push(updatedHall);
+        renderAll();
+        if (prevStatus && prevStatus !== 'ready' && updatedHall.status === 'ready') {
+          triggerReadyAlert(updatedHall.hallId);
+        }
+      });
+      socket.on('hallsReload', () => loadHallsFromServer());
+      socket.on('devicesUpdated', (list) => renderDevices(list));
+    }
+
+    function triggerReadyAlert(hallId) {
+      playReadySound();
+      const el = document.getElementById(`hall-card-${hallId}`);
+      if (el) {
+        el.classList.remove('flash-ready');
+        void el.offsetWidth;
+        el.classList.add('flash-ready');
+      }
+    }
+
+    async function saveDbSettings() {
+      apiUrl = document.getElementById('apiUrlInput').value.trim().replace(/\/$/, '');
+      mongoUri = document.getElementById('mongoUriInput').value.trim();
+      localStorage.setItem('cinema_api_url', apiUrl);
+      localStorage.setItem('cinema_mongo_uri', mongoUri);
+
+      const msg = document.getElementById('dbStatusMsg');
+      if (apiUrl) {
+        msg.textContent = '✅ تم حفظ الرابط وجاري الاتصال...';
+        msg.className = 'text-xs font-bold text-emerald-400';
+      } else {
+        msg.textContent = '⚠️ تم الحفظ بدون رابط خادم (الوضع المحلي).';
+        msg.className = 'text-xs font-bold text-amber-400';
+      }
+      initConnection();
+    }
+
+    function disconnectDb() {
+      apiUrl = '';
+      localStorage.removeItem('cinema_api_url');
+      document.getElementById('apiUrlInput').value = '';
+      document.getElementById('dbStatusMsg').textContent = 'تم التحويل للوضع المحلي.';
+      document.getElementById('dbStatusMsg').className = 'text-xs font-bold text-amber-400';
+      initConnection();
+    }
+
+    async function loadHallsFromServer() {
+      try {
+        const res = await fetch(`${apiUrl}/api/halls`);
+        halls = await res.json();
+        renderAll();
+      } catch (e) {
+        setConnectionUI(false, 'تعذر جلب البيانات من الخادم');
+      }
+    }
+
+    // === تغيير حالة القاعة ===
+    async function cycleHallStatus(hallId) {
+      const hall = halls.find(h => h.hallId === hallId);
+      if (!hall) return;
+      const nextStatus = statusOrder[(statusOrder.indexOf(hall.status) + 1) % statusOrder.length];
+
+      if (apiUrl) {
+        await fetch(`${apiUrl}/api/halls/${hallId}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus })
+        });
+      } else {
+        hall.status = nextStatus;
+        saveLocalHalls();
+        renderAll();
+        if (nextStatus === 'ready') triggerReadyAlert(hallId);
+      }
+    }
+
+    // === عرض الواجهات ===
+    function renderAll() {
+      renderHallsGrid();
+      renderAdminPanel();
+    }
+
+    function renderHallsGrid() {
+      const grid = document.getElementById('hallsGrid');
+      const visible = halls.filter(h => !h.hidden);
+      grid.innerHTML = visible.map(h => {
+        const m = statusMeta[h.status] || statusMeta.ready;
+        return `
+          <button id="hall-card-${h.hallId}" onclick="cycleHallStatus(${h.hallId})"
+            class="rounded-2xl border-2 p-5 flex flex-col items-center justify-center gap-3 min-h-[140px] transition active:scale-95 ${m.cardClass}">
+            <div class="text-3xl">${m.icon}</div>
+            <div class="text-xl font-extrabold">${h.name}</div>
+            <span class="px-3 py-1 rounded-full text-xs font-extrabold ${m.badgeClass}">${m.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderAdminPanel() {
+      document.getElementById('stat-total').textContent = halls.length;
+      document.getElementById('stat-ready').textContent = halls.filter(h => h.status === 'ready').length;
+      document.getElementById('stat-cleaning').textContent = halls.filter(h => h.status === 'cleaning').length;
+      document.getElementById('stat-busy').textContent = halls.filter(h => h.status === 'busy').length;
+
+      const list = document.getElementById('adminHallsList');
+      list.innerHTML = halls.map(h => `
+        <div class="p-4 flex flex-wrap items-center justify-between gap-3 ${h.hidden ? 'opacity-60' : ''}">
+          <div class="flex items-center gap-3">
+            <span class="font-bold">${h.name}</span>
+            <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800">${statusMeta[h.status]?.label}</span>
+            ${h.hidden ? '<span class="text-xs px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">مخفية</span>' : ''}
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="toggleHideHall(${h.hallId}, ${!h.hidden})"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold ${h.hidden ? 'bg-emerald-600/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300'}">
+              ${h.hidden ? 'إظهار' : 'إخفاء'}
+            </button>
+            <button onclick="deleteHall(${h.hallId})" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600/20 text-rose-400">حذف</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // === عمليات الأدمن ===
+    async function addHall() {
+      const input = document.getElementById('newHallName');
+      const name = input.value.trim();
+      if (apiUrl) {
+        await fetch(`${apiUrl}/api/halls`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name || undefined })
+        });
+      } else {
+        const nextId = halls.length ? Math.max(...halls.map(h => h.hallId)) + 1 : 1;
+        halls.push({ hallId: nextId, name: name || `قاعة ${nextId}`, status: 'ready', hidden: false });
+        saveLocalHalls();
+        renderAll();
+      }
+      input.value = '';
+    }
+
+    async function toggleHideHall(hallId, hidden) {
+      if (apiUrl) {
+        await fetch(`${apiUrl}/api/halls/${hallId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hidden })
+        });
+      } else {
+        const hall = halls.find(h => h.hallId === hallId);
+        if (hall) {
+          hall.hidden = hidden;
+          saveLocalHalls();
+          renderAll();
+        }
+      }
+    }
+
+    async function deleteHall(hallId) {
+      if (!confirm('هل أنت متأكد من حذف هذه القاعة؟')) return;
+      if (apiUrl) {
+        await fetch(`${apiUrl}/api/halls/${hallId}`, { method: 'DELETE' });
+      } else {
+        halls = halls.filter(h => h.hallId !== hallId);
+        saveLocalHalls();
+        renderAll();
+      }
+    }
+
+    // === الرمز السري ===
+    function appendPin(num) {
+      const inp = document.getElementById('pinInput');
+      if (inp.value.length < 8) inp.value += num;
+    }
+    function clearPin() {
+      document.getElementById('pinInput').value = '';
+      document.getElementById('pinError').classList.add('hidden');
+    }
+    async function verifyPin() {
+      const pin = document.getElementById('pinInput').value;
+      if (apiUrl) {
+        try {
+          const res = await fetch(`${apiUrl}/api/admin/verify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin })
+          });
+          const data = await res.json();
+          if (data.valid) { adminUnlocked = true; clearPin(); switchTab('admin'); return; }
+        } catch (e) {}
+      }
+      if (pin === localPin) {
+        adminUnlocked = true;
+        clearPin();
+        switchTab('admin');
+      } else {
+        document.getElementById('pinError').classList.remove('hidden');
+      }
+    }
+    function lockAdmin() {
+      adminUnlocked = false;
+      switchTab('halls');
+    }
+    async function changePin() {
+      const currentPin = document.getElementById('oldPinInput').value;
+      const newPin = document.getElementById('newPinInput').value;
+      const msg = document.getElementById('pinChangeMsg');
+
+      if (apiUrl) {
+        const res = await fetch(`${apiUrl}/api/admin/pin`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentPin, newPin })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.textContent = `❌ ${data.error || 'خطأ في التحديث'}`;
+          msg.className = 'text-xs text-rose-400';
+          return;
+        }
+      } else if (currentPin !== localPin || newPin.length < 4) {
+        msg.textContent = '❌ تأكد من الرمز الحالي وأن الجديد 4 أرقام على الأقل';
+        msg.className = 'text-xs text-rose-400';
+        return;
+      }
+
+      localPin = newPin;
+      localStorage.setItem('cinema_admin_pin', newPin);
+      msg.textContent = '✅ تم تحديث الرمز بنجاح';
+      msg.className = 'text-xs text-emerald-400';
+      document.getElementById('oldPinInput').value = '';
+      document.getElementById('newPinInput').value = '';
+    }
+
+    // === المستخدمين والأجهزة ===
+    function getDeviceInfo() {
+      const name = localStorage.getItem('cinema_device_name') || `جهاز ${Math.floor(100 + Math.random() * 900)}`;
+      const role = localStorage.getItem('cinema_device_role') || 'موظف صالة';
+      document.getElementById('deviceNameInput').value = name;
+      document.getElementById('deviceRoleSelect').value = role;
+      return { name, role };
+    }
+    function registerDevice() {
+      const info = getDeviceInfo();
+      if (socket) socket.emit('registerDevice', info);
+    }
+    function renderLocalDevice() {
+      const info = getDeviceInfo();
+      renderDevices([info]);
+    }
+    function saveDeviceProfile() {
+      const name = document.getElementById('deviceNameInput').value.trim() || 'جهاز غير مسمى';
+      const role = document.getElementById('deviceRoleSelect').value;
+      localStorage.setItem('cinema_device_name', name);
+      localStorage.setItem('cinema_device_role', role);
+      if (socket) socket.emit('registerDevice', { name, role });
+      else renderDevices([{ name, role }]);
+    }
+    function renderDevices(list) {
+      document.getElementById('onlineCount').textContent = list.length;
+      document.getElementById('devicesList').innerHTML = list.map(d => `
+        <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5">
+          <div>
+            <div class="font-bold text-sm">${d.name}</div>
+            <div class="text-xs text-slate-400">${d.role}</div>
+          </div>
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        </div>
+      `).join('');
+    }
+
+    // === التنقل ===
+    function switchTab(tab) {
+      ['halls', 'pin', 'admin', 'users'].forEach(id => {
+        document.getElementById(`view-${id}`).classList.add('hidden');
+      });
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.className = 'tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      if (tab === 'admin' && !adminUnlocked) {
+        document.getElementById('view-pin').classList.remove('hidden');
+        document.getElementById('tab-admin').className = 'tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white';
+      } else {
+        document.getElementById(`view-${tab}`).classList.remove('hidden');
+        document.getElementById(`tab-${tab}`).className = 'tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white';
+      }
+    }
+
+    // === نافذة QR (تضيف رابط الخادم تلقائياً للربط السريع) ===
+    function openQRModal() {
+      const base = window.location.origin + window.location.pathname;
+      const url = apiUrl ? `${base}?api=${encodeURIComponent(apiUrl)}` : base;
+      document.getElementById('shareUrlInput').value = url;
+      document.getElementById('qrImage').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
+      document.getElementById('qrModal').classList.remove('hidden');
+    }
+    function closeQRModal() {
+      document.getElementById('qrModal').classList.add('hidden');
+    }
+    function copyShareUrl() {
+      const inp = document.getElementById('shareUrlInput');
+      inp.select();
+      navigator.clipboard.writeText(inp.value);
+    }
+
+    // بدء التشغيل
+    initConnection();
+  </script>
+</body>
+</html>

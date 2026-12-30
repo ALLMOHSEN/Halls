@@ -17,21 +17,10 @@ const io = new Server(server, {
 });
 
 const MONGO_URI = process.env.MONGO_URI;
-
 if (!MONGO_URI) {
   console.error('❌ MONGO_URI is missing in Environment Variables');
   process.exit(1);
 }
-
-mongoose.connect(MONGO_URI)
-  .then(async () => {
-    console.log('✅ Connected to MongoDB successfully');
-    await seedInitialData();
-  })
-  .catch(err => {
-    console.error('❌ MongoDB connection error:', err);
-    process.exit(1);
-  });
 
 const HallSchema = new mongoose.Schema({
   hallId: { type: Number, required: true, unique: true },
@@ -48,33 +37,56 @@ const SettingSchema = new mongoose.Schema({
 });
 const Setting = mongoose.model('Setting', SettingSchema);
 
-async function seedInitialData() {
-  const count = await Hall.countDocuments();
-  if (count === 0) {
-    const initialHalls = Array.from({ length: 14 }, (_, i) => ({
-      hallId: i + 1,
-      name: `قاعة ${i + 1}`,
-      status: 'ready',
-      hidden: false
-    }));
-    await Hall.insertMany(initialHalls);
-    console.log('🎬 Created 14 default cinema halls');
-  }
+let seedingPromise = null;
 
+async function ensureSeeded() {
+  const count = await Hall.countDocuments();
+  if (count > 0) return;
+
+  if (!seedingPromise) {
+    seedingPromise = (async () => {
+      const initialHalls = Array.from({ length: 14 }, (_, i) => ({
+        hallId: i + 1,
+        name: `قاعة ${i + 1}`,
+        status: 'ready',
+        hidden: false
+      }));
+      await Hall.insertMany(initialHalls, { ordered: false }).catch(() => {});
+      console.log('🎬 Ensured 14 default cinema halls');
+    })().finally(() => {
+      seedingPromise = null;
+    });
+  }
+  await seedingPromise;
+}
+
+async function seedInitialData() {
+  await ensureSeeded();
   const pin = await Setting.findOne({ key: 'admin_pin' });
   if (!pin) {
     await Setting.create({ key: 'admin_pin', value: '1234' });
-    console.log('🔐 Default Admin PIN set to: 1234');
   }
 }
 
-const connectedDevices = new Map();
+mongoose.connect(MONGO_URI)
+  .then(async () => {
+    console.log('✅ Connected to MongoDB successfully');
+    await seedInitialData();
+  })
+  .catch(err => {
+    console.error('❌ MongoDB connection error:', err);
+    process.exit(1);
+  });
 
+const connectedDevices = new Map();
 function broadcastDevices() {
   io.emit('devicesUpdated', Array.from(connectedDevices.values()));
 }
 
-io.on('connection', (socket) => {
+io.on('connection', async (socket) => {
+  const halls = await Hall.find().sort({ hallId: 1 });
+  socket.emit('hallsSync', halls);
+
   socket.on('registerDevice', (deviceInfo) => {
     connectedDevices.set(socket.id, {
       socketId: socket.id,
@@ -97,7 +109,19 @@ app.get('/', (req, res) => {
 
 app.get('/api/halls', async (req, res) => {
   try {
+    await ensureSeeded();
     const halls = await Hall.find().sort({ hallId: 1 });
+    res.json(halls);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/halls/seed-default', async (req, res) => {
+  try {
+    await ensureSeeded();
+    const halls = await Hall.find().sort({ hallId: 1 });
+    io.emit('hallsSync', halls);
     res.json(halls);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -129,11 +153,11 @@ app.post('/api/halls', async (req, res) => {
     const nextId = lastHall ? lastHall.hallId + 1 : 1;
     const hall = await Hall.create({
       hallId: nextId,
-      name: name || `قاعة ${nextId}`,
+      name: (name && name.trim()) || `قاعة ${nextId}`,
       status: 'ready',
       hidden: false
     });
-    io.emit('hallsReload');
+    io.emit('hallAdded', hall);
     res.json(hall);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -162,7 +186,7 @@ app.delete('/api/halls/:hallId', async (req, res) => {
   try {
     const hallId = Number(req.params.hallId);
     await Hall.findOneAndDelete({ hallId });
-    io.emit('hallsReload');
+    io.emit('hallDeleted', { hallId });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

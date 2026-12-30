@@ -32,7 +32,6 @@
         </div>
       </div>
 
-      <!-- أزرار التنقل -->
       <nav class="flex items-center gap-2 flex-wrap">
         <button onclick="switchTab('halls')" id="tab-halls" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white">القاعات</button>
         <button onclick="switchTab('admin')" id="tab-admin" class="tab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">الأدمن 🔒</button>
@@ -56,7 +55,6 @@
         </div>
         <p class="text-xs text-slate-400">اضغط على القاعة لتغيير حالتها بالتتابع</p>
       </div>
-
       <div id="hallsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"></div>
     </section>
 
@@ -66,6 +64,7 @@
       <h2 class="text-xl font-bold mb-1">دخول لوحة الأدمن</h2>
       <p class="text-xs text-slate-400 mb-4">أدخل الرمز السري (الافتراضي: 1234)</p>
       <input id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="••••"
+        onkeydown="if(event.key==='Enter') verifyPin()"
         class="w-full text-center text-2xl tracking-[0.4em] bg-slate-950 border border-slate-700 rounded-xl py-3 mb-3 focus:outline-none focus:border-indigo-500" />
       <p id="pinError" class="text-xs text-rose-400 mb-3 hidden">الرمز غير صحيح</p>
       <div class="grid grid-cols-3 gap-2 mb-3">
@@ -111,26 +110,18 @@
         </div>
       </div>
 
-      <!-- إعدادات الربط بقاعدة البيانات MongoDB من الواجهة -->
+      <!-- إعدادات الربط بالخادم الوسيط (MongoDB عبر Render/Railway) -->
       <div class="bg-slate-900 border border-indigo-500/40 rounded-2xl p-5 space-y-4">
         <div class="flex items-center justify-between flex-wrap gap-2">
-          <h3 class="font-bold text-indigo-300">🔗 إعدادات الربط بـ MongoDB (من داخل الصفحة)</h3>
-          <span class="text-xs text-slate-400">تُحفظ الإعدادات محلياً ولا تظهر داخل الكود</span>
+          <h3 class="font-bold text-indigo-300">🔗 إعدادات الربط بالخادم الوسيط (MongoDB)</h3>
+          <span class="text-xs text-slate-400">يُحفظ محلياً ولا يُضمَّن رابط قاعدة البيانات في الكود</span>
         </div>
 
-        <div class="grid md:grid-cols-2 gap-4">
-          <div>
-            <label class="text-xs text-slate-400 block mb-1">رابط الخادم الوسيط (API / Socket.io URL)</label>
-            <input id="apiUrlInput" type="url" placeholder="https://your-server.onrender.com"
-              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
-            <p class="text-[11px] text-slate-500 mt-1">هذا الرابط هو الذي يُمكّن التزامن الفوري بين الأجهزة الثلاثة.</p>
-          </div>
-          <div>
-            <label class="text-xs text-slate-400 block mb-1">رابط MongoDB URI (يُحفظ هنا للربط أو الإرسال للخادم)</label>
-            <input id="mongoUriInput" type="password" placeholder="mongodb+srv://user:pass@cluster.mongodb.net/..."
-              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
-            <p class="text-[11px] text-slate-500 mt-1">لا يُنصح بمشاركة هذا الرابط علناً؛ استخدم الخادم الوسيط للأمان.</p>
-          </div>
+        <div>
+          <label class="text-xs text-slate-400 block mb-1">رابط الخادم الوسيط (API / Socket.io URL)</label>
+          <input id="apiUrlInput" type="url" placeholder="https://halls-lh5i.onrender.com"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+          <p class="text-[11px] text-slate-500 mt-1">ضع رابط Render أو Railway بدون شرطة مائلة في النهاية. احتفظ بـ MONGO_URI في متغيرات البيئة على الخادم.</p>
         </div>
 
         <div class="flex flex-wrap gap-2 items-center">
@@ -149,7 +140,7 @@
 
       <!-- إدارة القاعات -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-        <div class="p-4 border-b border-slate-800 font-bold">إدارة القاعات (إخفاء / إظهار / حذف)</div>
+        <div class="p-4 border-b border-slate-800 font-bold">إدارة القاعات (تعديل الاسم / إخفاء أو إظهار / حذف)</div>
         <div id="adminHallsList" class="divide-y divide-slate-800"></div>
       </div>
 
@@ -174,7 +165,7 @@
           <h2 class="text-xl font-bold">بيانات هذا الجهاز</h2>
           <div>
             <label class="text-xs text-slate-400 block mb-1">اسم الجهاز</label>
-            <input id="deviceNameInput" type="text" placeholder="مثال: آيباد الصالة 1"
+            <input id="deviceNameInput" type="text" placeholder="مثال: شاشة الاستقبال"
               class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
@@ -206,21 +197,19 @@
       </div>
       <div class="flex gap-2">
         <input id="shareUrlInput" type="text" readonly class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300" />
-        <button onclick="copyShareUrl()" class="px-4 py-2 rounded-xl bg-indigo-600 text-xs font-bold">نسخ</button>
+        <button onclick="copyShareUrl()" id="copyBtn" class="px-4 py-2 rounded-xl bg-indigo-600 text-xs font-bold">نسخ</button>
       </div>
       <button onclick="closeQRModal()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-bold">إغلاق</button>
     </div>
   </div>
 
   <script>
-    // قراءة رابط الخادم من رابط الصفحة (?api=...) إن وُجد، أو من إعدادات الأدمن المحفوظة
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('api')) {
-      localStorage.setItem('cinema_api_url', urlParams.get('api').replace(/\/$/, ''));
+      localStorage.setItem('cinema_api_url', urlParams.get('api').trim().replace(/\/$/, ''));
     }
 
     let apiUrl = localStorage.getItem('cinema_api_url') || '';
-    let mongoUri = localStorage.getItem('cinema_mongo_uri') || '';
     let localPin = localStorage.getItem('cinema_admin_pin') || '1234';
     let halls = [];
     let soundEnabled = true;
@@ -250,7 +239,6 @@
       }
     };
 
-    // === إنشاء 14 قاعة افتراضية عند عدم وجود اتصال بخادم ===
     function getDefaultHalls() {
       const saved = localStorage.getItem('cinema_halls_data');
       if (saved) return JSON.parse(saved);
@@ -276,7 +264,6 @@
       }
     };
 
-    // === صوت التنبيه ===
     function playReadySound() {
       if (!soundEnabled) return;
       try {
@@ -306,22 +293,17 @@
         : 'px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-400 border border-slate-700';
     }
 
-    // === إدارة الاتصال بالخادم ===
     function setConnectionUI(connected, text) {
       const dot = document.getElementById('connDot');
       const txt = document.getElementById('connText');
-      if (connected) {
-        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
-      } else {
-        dot.className = apiUrl ? 'w-2.5 h-2.5 rounded-full bg-rose-500' : 'w-2.5 h-2.5 rounded-full bg-amber-400';
-      }
+      dot.className = connected
+        ? 'w-2.5 h-2.5 rounded-full bg-emerald-400'
+        : apiUrl ? 'w-2.5 h-2.5 rounded-full bg-rose-500' : 'w-2.5 h-2.5 rounded-full bg-amber-400';
       txt.textContent = text;
     }
 
     function initConnection() {
       document.getElementById('apiUrlInput').value = apiUrl;
-      document.getElementById('mongoUriInput').value = mongoUri;
-
       if (socket) {
         socket.disconnect();
         socket = null;
@@ -338,9 +320,9 @@
       setConnectionUI(false, 'جاري الاتصال بالخادم...');
       loadHallsFromServer();
 
-      socket = io(apiUrl);
+      socket = io(apiUrl, { transports: ['websocket', 'polling'] });
       socket.on('connect', () => {
-        setConnectionUI(true, 'متصل بـ MongoDB (مزامنة فورية)');
+        setConnectionUI(true, 'متصل بالخادم (مزامنة فورية)');
         registerDevice();
       });
       socket.on('disconnect', () => {
@@ -372,18 +354,10 @@
 
     async function saveDbSettings() {
       apiUrl = document.getElementById('apiUrlInput').value.trim().replace(/\/$/, '');
-      mongoUri = document.getElementById('mongoUriInput').value.trim();
       localStorage.setItem('cinema_api_url', apiUrl);
-      localStorage.setItem('cinema_mongo_uri', mongoUri);
-
       const msg = document.getElementById('dbStatusMsg');
-      if (apiUrl) {
-        msg.textContent = '✅ تم حفظ الرابط وجاري الاتصال...';
-        msg.className = 'text-xs font-bold text-emerald-400';
-      } else {
-        msg.textContent = '⚠️ تم الحفظ بدون رابط خادم (الوضع المحلي).';
-        msg.className = 'text-xs font-bold text-amber-400';
-      }
+      msg.textContent = apiUrl ? '✅ تم حفظ الرابط وجاري الاتصال...' : '⚠️ تم الحفظ بدون رابط خادم (الوضع المحلي).';
+      msg.className = apiUrl ? 'text-xs font-bold text-emerald-400' : 'text-xs font-bold text-amber-400';
       initConnection();
     }
 
@@ -391,14 +365,16 @@
       apiUrl = '';
       localStorage.removeItem('cinema_api_url');
       document.getElementById('apiUrlInput').value = '';
-      document.getElementById('dbStatusMsg').textContent = 'تم التحويل للوضع المحلي.';
-      document.getElementById('dbStatusMsg').className = 'text-xs font-bold text-amber-400';
+      const msg = document.getElementById('dbStatusMsg');
+      msg.textContent = 'تم التحويل للوضع المحلي.';
+      msg.className = 'text-xs font-bold text-amber-400';
       initConnection();
     }
 
     async function loadHallsFromServer() {
       try {
         const res = await fetch(`${apiUrl}/api/halls`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         halls = await res.json();
         renderAll();
       } catch (e) {
@@ -406,7 +382,6 @@
       }
     }
 
-    // === تغيير حالة القاعة ===
     async function cycleHallStatus(hallId) {
       const hall = halls.find(h => h.hallId === hallId);
       if (!hall) return;
@@ -426,7 +401,6 @@
       }
     }
 
-    // === عرض الواجهات ===
     function renderAll() {
       renderHallsGrid();
       renderAdminPanel();
@@ -441,11 +415,19 @@
           <button id="hall-card-${h.hallId}" onclick="cycleHallStatus(${h.hallId})"
             class="rounded-2xl border-2 p-5 flex flex-col items-center justify-center gap-3 min-h-[140px] transition active:scale-95 ${m.cardClass}">
             <div class="text-3xl">${m.icon}</div>
-            <div class="text-xl font-extrabold">${h.name}</div>
+            <div class="text-xl font-extrabold">${escapeHtml(h.name)}</div>
             <span class="px-3 py-1 rounded-full text-xs font-extrabold ${m.badgeClass}">${m.label}</span>
           </button>
         `;
       }).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
     function renderAdminPanel() {
@@ -458,11 +440,12 @@
       list.innerHTML = halls.map(h => `
         <div class="p-4 flex flex-wrap items-center justify-between gap-3 ${h.hidden ? 'opacity-60' : ''}">
           <div class="flex items-center gap-3">
-            <span class="font-bold">${h.name}</span>
-            <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800">${statusMeta[h.status]?.label}</span>
+            <span class="font-bold">${escapeHtml(h.name)}</span>
+            <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800">${statusMeta[h.status]?.label || ''}</span>
             ${h.hidden ? '<span class="text-xs px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">مخفية</span>' : ''}
           </div>
           <div class="flex items-center gap-2">
+            <button onclick="renameHall(${h.hallId})" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-200 hover:bg-slate-700">تعديل</button>
             <button onclick="toggleHideHall(${h.hallId}, ${!h.hidden})"
               class="px-3 py-1.5 rounded-lg text-xs font-bold ${h.hidden ? 'bg-emerald-600/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300'}">
               ${h.hidden ? 'إظهار' : 'إخفاء'}
@@ -473,7 +456,25 @@
       `).join('');
     }
 
-    // === عمليات الأدمن ===
+    async function renameHall(hallId) {
+      const hall = halls.find(h => h.hallId === hallId);
+      if (!hall) return;
+      const nextName = prompt('أدخل الاسم الجديد للقاعة:', hall.name);
+      if (!nextName || !nextName.trim()) return;
+      const trimmed = nextName.trim();
+      if (apiUrl) {
+        await fetch(`${apiUrl}/api/halls/${hallId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: trimmed })
+        });
+      } else {
+        hall.name = trimmed;
+        saveLocalHalls();
+        renderAll();
+      }
+    }
+
     async function addHall() {
       const input = document.getElementById('newHallName');
       const name = input.value.trim();
@@ -520,7 +521,6 @@
       }
     }
 
-    // === الرمز السري ===
     function appendPin(num) {
       const inp = document.getElementById('pinInput');
       if (inp.value.length < 8) inp.value += num;
@@ -585,7 +585,6 @@
       document.getElementById('newPinInput').value = '';
     }
 
-    // === المستخدمين والأجهزة ===
     function getDeviceInfo() {
       const name = localStorage.getItem('cinema_device_name') || `جهاز ${Math.floor(100 + Math.random() * 900)}`;
       const role = localStorage.getItem('cinema_device_role') || 'موظف صالة';
@@ -614,15 +613,14 @@
       document.getElementById('devicesList').innerHTML = list.map(d => `
         <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5">
           <div>
-            <div class="font-bold text-sm">${d.name}</div>
-            <div class="text-xs text-slate-400">${d.role}</div>
+            <div class="font-bold text-sm">${escapeHtml(d.name)}</div>
+            <div class="text-xs text-slate-400">${escapeHtml(d.role)}</div>
           </div>
           <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
         </div>
       `).join('');
     }
 
-    // === التنقل ===
     function switchTab(tab) {
       ['halls', 'pin', 'admin', 'users'].forEach(id => {
         document.getElementById(`view-${id}`).classList.add('hidden');
@@ -639,7 +637,6 @@
       }
     }
 
-    // === نافذة QR (تضيف رابط الخادم تلقائياً للربط السريع) ===
     function openQRModal() {
       const base = window.location.origin + window.location.pathname;
       const url = apiUrl ? `${base}?api=${encodeURIComponent(apiUrl)}` : base;
@@ -650,13 +647,15 @@
     function closeQRModal() {
       document.getElementById('qrModal').classList.add('hidden');
     }
-    function copyShareUrl() {
+    async function copyShareUrl() {
       const inp = document.getElementById('shareUrlInput');
       inp.select();
-      navigator.clipboard.writeText(inp.value);
+      try { await navigator.clipboard.writeText(inp.value); } catch (e) { document.execCommand('copy'); }
+      const btn = document.getElementById('copyBtn');
+      btn.textContent = 'تم';
+      setTimeout(() => { btn.textContent = 'نسخ'; }, 1200);
     }
 
-    // بدء التشغيل
     initConnection();
   </script>
 </body>

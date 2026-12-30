@@ -110,7 +110,7 @@
         </div>
       </div>
 
-      <!-- إعدادات الربط بالخادم الوسيط (MongoDB عبر Render/Railway) -->
+      <!-- إعدادات الربط بالخادم الوسيط -->
       <div class="bg-slate-900 border border-indigo-500/40 rounded-2xl p-5 space-y-4">
         <div class="flex items-center justify-between flex-wrap gap-2">
           <h3 class="font-bold text-indigo-300">🔗 إعدادات الربط بالخادم الوسيط (MongoDB)</h3>
@@ -215,6 +215,7 @@
     let soundEnabled = true;
     let adminUnlocked = false;
     let socket = null;
+    const pendingHalls = new Set();
     const channel = new BroadcastChannel('cinema_halls_sync');
 
     const statusOrder = ['ready', 'cleaning', 'busy'];
@@ -314,6 +315,16 @@
       txt.textContent = text;
     }
 
+    async function fetchWithTimeout(url, options = {}, ms = 12000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     function initConnection() {
       document.getElementById('apiUrlInput').value = apiUrl;
       if (socket) {
@@ -336,7 +347,6 @@
       socket = io(apiUrl, { transports: ['websocket', 'polling'] });
 
       socket.on('connect', () => {
-        setConnectionUI(true, 'متصل بالخادم (مزامنة فورية)');
         registerDevice();
         loadHallsFromServer();
       });
@@ -347,8 +357,11 @@
 
       socket.on('hallsSync', (serverHalls) => {
         if (Array.isArray(serverHalls) && serverHalls.length > 0) {
-          halls = serverHalls.sort((a, b) => a.hallId - b.hallId);
+          serverHalls.forEach(sh => {
+            if (!pendingHalls.has(sh.hallId)) upsertHallLocal(sh);
+          });
           renderAll();
+          setConnectionUI(true, 'متصل بالخادم (مزامنة فورية)');
         }
       });
 
@@ -364,6 +377,7 @@
       });
 
       socket.on('hallUpdated', (updatedHall) => {
+        if (pendingHalls.has(updatedHall.hallId)) return;
         const prev = halls.find(h => h.hallId === updatedHall.hallId);
         const prevStatus = prev ? prev.status : null;
         upsertHallLocal(updatedHall);
@@ -409,40 +423,64 @@
     async function loadHallsFromServer() {
       if (!apiUrl) return;
       try {
-        const res = await fetch(`${apiUrl}/api/halls`);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        let data = await res.json();
+        const res = await fetchWithTimeout(`${apiUrl}/api/halls`);
+        const text = await res.text();
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 80)}`);
+        let data = JSON.parse(text);
 
         if (!Array.isArray(data) || data.length === 0) {
-          const seedRes = await fetch(`${apiUrl}/api/halls/seed-default`, { method: 'POST' });
+          const seedRes = await fetchWithTimeout(`${apiUrl}/api/halls/seed-default`, { method: 'POST' });
           if (seedRes.ok) data = await seedRes.json();
         }
 
         if (Array.isArray(data) && data.length > 0) {
-          halls = data.sort((a, b) => a.hallId - b.hallId);
+          data.forEach(sh => {
+            if (!pendingHalls.has(sh.hallId)) upsertHallLocal(sh);
+          });
           renderAll();
+          setConnectionUI(true, 'متصل بالخادم (مزامنة فورية)');
         }
       } catch (e) {
-        setConnectionUI(false, 'متصل بالـ Socket لكن فشل جلب /api/halls');
+        const reason = e.name === 'AbortError' ? 'انتهت مهلة الخادم' : e.message;
+        setConnectionUI(false, `فشل /api/halls (${reason})`);
       }
     }
 
     async function cycleHallStatus(hallId) {
+      if (pendingHalls.has(hallId)) return;
       const hall = halls.find(h => h.hallId === hallId);
       if (!hall) return;
-      const nextStatus = statusOrder[(statusOrder.indexOf(hall.status) + 1) % statusOrder.length];
 
-      if (apiUrl) {
-        await fetch(`${apiUrl}/api/halls/${hallId}/status`, {
+      const prevStatus = hall.status;
+      const nextStatus = statusOrder[(statusOrder.indexOf(prevStatus) + 1) % statusOrder.length];
+
+      hall.status = nextStatus;
+      renderAll();
+      if (nextStatus === 'ready') triggerReadyAlert(hallId);
+
+      if (!apiUrl) {
+        saveLocalHalls();
+        return;
+      }
+
+      pendingHalls.add(hallId);
+      try {
+        const res = await fetchWithTimeout(`${apiUrl}/api/halls/${hallId}/status`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: nextStatus })
         });
-      } else {
-        hall.status = nextStatus;
-        saveLocalHalls();
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const updated = await res.json();
+        upsertHallLocal(updated);
         renderAll();
-        if (nextStatus === 'ready') triggerReadyAlert(hallId);
+        setConnectionUI(true, 'متصل بالخادم (مزامنة فورية)');
+      } catch (e) {
+        hall.status = prevStatus;
+        renderAll();
+        setConnectionUI(false, 'تعذر حفظ الحالة في الخادم');
+      } finally {
+        pendingHalls.delete(hallId);
       }
     }
 
@@ -456,9 +494,10 @@
       const visible = halls.filter(h => !h.hidden);
       grid.innerHTML = visible.map(h => {
         const m = statusMeta[h.status] || statusMeta.ready;
+        const busy = pendingHalls.has(h.hallId);
         return `
           <button id="hall-card-${h.hallId}" onclick="cycleHallStatus(${h.hallId})"
-            class="rounded-2xl border-2 p-5 flex flex-col items-center justify-center gap-3 min-h-[140px] transition active:scale-95 ${m.cardClass}">
+            class="rounded-2xl border-2 p-5 flex flex-col items-center justify-center gap-3 min-h-[140px] transition active:scale-95 ${m.cardClass} ${busy ? 'opacity-75' : ''}">
             <div class="text-3xl">${m.icon}</div>
             <div class="text-xl font-extrabold">${escapeHtml(h.name)}</div>
             <span class="px-3 py-1 rounded-full text-xs font-extrabold ${m.badgeClass}">${m.label}</span>
@@ -508,7 +547,7 @@
       if (!nextName || !nextName.trim()) return;
       const trimmed = nextName.trim();
       if (apiUrl) {
-        await fetch(`${apiUrl}/api/halls/${hallId}`, {
+        await fetchWithTimeout(`${apiUrl}/api/halls/${hallId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: trimmed })
@@ -524,7 +563,7 @@
       const input = document.getElementById('newHallName');
       const name = input.value.trim();
       if (apiUrl) {
-        const res = await fetch(`${apiUrl}/api/halls`, {
+        const res = await fetchWithTimeout(`${apiUrl}/api/halls`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: name || undefined })
@@ -546,7 +585,7 @@
 
     async function toggleHideHall(hallId, hidden) {
       if (apiUrl) {
-        await fetch(`${apiUrl}/api/halls/${hallId}`, {
+        await fetchWithTimeout(`${apiUrl}/api/halls/${hallId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ hidden })
@@ -564,7 +603,7 @@
     async function deleteHall(hallId) {
       if (!confirm('هل أنت متأكد من حذف هذه القاعة؟')) return;
       if (apiUrl) {
-        await fetch(`${apiUrl}/api/halls/${hallId}`, { method: 'DELETE' });
+        await fetchWithTimeout(`${apiUrl}/api/halls/${hallId}`, { method: 'DELETE' });
       } else {
         halls = halls.filter(h => h.hallId !== hallId);
         saveLocalHalls();
@@ -584,7 +623,7 @@
       const pin = document.getElementById('pinInput').value;
       if (apiUrl) {
         try {
-          const res = await fetch(`${apiUrl}/api/admin/verify`, {
+          const res = await fetchWithTimeout(`${apiUrl}/api/admin/verify`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ pin })
@@ -611,7 +650,7 @@
       const msg = document.getElementById('pinChangeMsg');
 
       if (apiUrl) {
-        const res = await fetch(`${apiUrl}/api/admin/pin`, {
+        const res = await fetchWithTimeout(`${apiUrl}/api/admin/pin`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ currentPin, newPin })

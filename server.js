@@ -45,12 +45,27 @@ const route = fn => async (req, res, next) => {
   try { await fn(req, res, next); }
   catch (e) { res.status(500).json({ error: e.message }); }
 };
+const fails = new Map();
+async function checkPin(req, res, pin) {
+  const now = Date.now();
+  let f = fails.get(req.ip);
+  if (!f || now > f.until) f = { count: 0, until: now + 5 * 60000 };
+  if (f.count >= 10) {
+    res.status(429).json({ error: 'محاولات كثيرة، انتظر 5 دقائق' });
+    return false;
+  }
+  if (pin === await getPin()) { fails.delete(req.ip); return true; }
+  f.count++;
+  fails.set(req.ip, f);
+  res.status(403).json({ error: 'رمز الأدمن غير صحيح' });
+  return false;
+}
 const admin = route(async (req, res, next) => {
-  if (req.get('x-admin-pin') !== await getPin())
-    return res.status(403).json({ error: 'رمز الأدمن غير صحيح' });
-  next();
+  if (await checkPin(req, res, req.get('x-admin-pin'))) next();
 });
 
+app.set('trust proxy', 1);
+app.get('/app', (req, res) => res.sendFile(__dirname + '/index.html'));
 app.get('/', (req, res) => res.json({ status: 'ok', message: 'Cinema Halls API is running' }));
 app.get('/api/health', (req, res) => res.json({ ok: true, dbState: mongoose.connection.readyState }));
 app.get('/api/halls', route(async (req, res) => res.json(await allHalls())));
@@ -93,13 +108,13 @@ app.delete('/api/halls/:hallId', admin, route(async (req, res) => {
   res.json({ success: true });
 }));
 
-app.post('/api/admin/verify', route(async (req, res) =>
-  res.json({ valid: req.body.pin === await getPin() })));
+app.post('/api/admin/verify', route(async (req, res) => {
+  if (await checkPin(req, res, req.body.pin)) res.json({ valid: true });
+}));
 
 app.post('/api/admin/pin', route(async (req, res) => {
   const { currentPin, newPin } = req.body;
-  if (currentPin !== await getPin())
-    return res.status(403).json({ error: 'الرمز الحالي غير صحيح' });
+  if (!await checkPin(req, res, currentPin)) return;
   if (!/^\d{4,8}$/.test(newPin))
     return res.status(400).json({ error: 'الرمز الجديد من 4 إلى 8 أرقام' });
   await Setting.findOneAndUpdate({ key: 'admin_pin' }, { value: newPin }, { upsert: true });

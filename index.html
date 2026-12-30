@@ -469,16 +469,22 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: nextStatus })
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const updated = await res.json();
+        }, 20000);
+
+        const rawText = await res.text();
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}${rawText ? `: ${rawText.slice(0, 60)}` : ''}`);
+        }
+
+        const updated = JSON.parse(rawText);
         upsertHallLocal(updated);
         renderAll();
         setConnectionUI(true, 'متصل بالخادم (مزامنة فورية)');
       } catch (e) {
         hall.status = prevStatus;
         renderAll();
-        setConnectionUI(false, 'تعذر حفظ الحالة في الخادم');
+        const reason = e.name === 'AbortError' ? 'انتهت مهلة الخادم (أعد المحاولة)' : e.message;
+        setConnectionUI(false, `تعذر حفظ الحالة: ${reason}`);
       } finally {
         pendingHalls.delete(hallId);
       }

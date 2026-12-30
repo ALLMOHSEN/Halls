@@ -241,7 +241,12 @@
 
     function getDefaultHalls() {
       const saved = localStorage.getItem('cinema_halls_data');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (e) {}
+      }
       const defaults = Array.from({ length: 14 }, (_, i) => ({
         hallId: i + 1,
         name: `قاعة ${i + 1}`,
@@ -263,6 +268,13 @@
         renderAll();
       }
     };
+
+    function upsertHallLocal(hall) {
+      const idx = halls.findIndex(h => h.hallId === hall.hallId);
+      if (idx >= 0) halls[idx] = hall;
+      else halls.push(hall);
+      halls.sort((a, b) => a.hallId - b.hallId);
+    }
 
     function playReadySound() {
       if (!soundEnabled) return;
@@ -309,35 +321,58 @@
         socket = null;
       }
 
+      halls = getDefaultHalls();
+      renderAll();
+
       if (!apiUrl) {
         setConnectionUI(false, 'وضع محلي (يمكنك الربط من صفحة الأدمن)');
-        halls = getDefaultHalls();
-        renderAll();
         renderLocalDevice();
         return;
       }
 
-      setConnectionUI(false, 'جاري الاتصال بالخادم...');
+      setConnectionUI(false, 'جاري المزامنة مع الخادم...');
       loadHallsFromServer();
 
       socket = io(apiUrl, { transports: ['websocket', 'polling'] });
+
       socket.on('connect', () => {
         setConnectionUI(true, 'متصل بالخادم (مزامنة فورية)');
         registerDevice();
+        loadHallsFromServer();
       });
+
       socket.on('disconnect', () => {
         setConnectionUI(false, 'انقطع الاتصال بالخادم');
       });
+
+      socket.on('hallsSync', (serverHalls) => {
+        if (Array.isArray(serverHalls) && serverHalls.length > 0) {
+          halls = serverHalls.sort((a, b) => a.hallId - b.hallId);
+          renderAll();
+        }
+      });
+
+      socket.on('hallAdded', (newHall) => {
+        upsertHallLocal(newHall);
+        renderAll();
+        if (newHall.status === 'ready') triggerReadyAlert(newHall.hallId);
+      });
+
+      socket.on('hallDeleted', ({ hallId }) => {
+        halls = halls.filter(h => h.hallId !== hallId);
+        renderAll();
+      });
+
       socket.on('hallUpdated', (updatedHall) => {
-        const idx = halls.findIndex(h => h.hallId === updatedHall.hallId);
-        const prevStatus = idx >= 0 ? halls[idx].status : null;
-        if (idx >= 0) halls[idx] = updatedHall;
-        else halls.push(updatedHall);
+        const prev = halls.find(h => h.hallId === updatedHall.hallId);
+        const prevStatus = prev ? prev.status : null;
+        upsertHallLocal(updatedHall);
         renderAll();
         if (prevStatus && prevStatus !== 'ready' && updatedHall.status === 'ready') {
           triggerReadyAlert(updatedHall.hallId);
         }
       });
+
       socket.on('hallsReload', () => loadHallsFromServer());
       socket.on('devicesUpdated', (list) => renderDevices(list));
     }
@@ -372,13 +407,23 @@
     }
 
     async function loadHallsFromServer() {
+      if (!apiUrl) return;
       try {
         const res = await fetch(`${apiUrl}/api/halls`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        halls = await res.json();
-        renderAll();
+        let data = await res.json();
+
+        if (!Array.isArray(data) || data.length === 0) {
+          const seedRes = await fetch(`${apiUrl}/api/halls/seed-default`, { method: 'POST' });
+          if (seedRes.ok) data = await seedRes.json();
+        }
+
+        if (Array.isArray(data) && data.length > 0) {
+          halls = data.sort((a, b) => a.hallId - b.hallId);
+          renderAll();
+        }
       } catch (e) {
-        setConnectionUI(false, 'تعذر جلب البيانات من الخادم');
+        setConnectionUI(false, 'متصل بالـ Socket لكن فشل جلب /api/halls');
       }
     }
 
@@ -479,14 +524,20 @@
       const input = document.getElementById('newHallName');
       const name = input.value.trim();
       if (apiUrl) {
-        await fetch(`${apiUrl}/api/halls`, {
+        const res = await fetch(`${apiUrl}/api/halls`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: name || undefined })
         });
+        if (res.ok) {
+          const created = await res.json();
+          upsertHallLocal(created);
+          renderAll();
+        }
       } else {
         const nextId = halls.length ? Math.max(...halls.map(h => h.hallId)) + 1 : 1;
-        halls.push({ hallId: nextId, name: name || `قاعة ${nextId}`, status: 'ready', hidden: false });
+        const created = { hallId: nextId, name: name || `قاعة ${nextId}`, status: 'ready', hidden: false };
+        halls.push(created);
         saveLocalHalls();
         renderAll();
       }
